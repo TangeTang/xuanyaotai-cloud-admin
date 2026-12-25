@@ -63,6 +63,17 @@ func fileNodeSignedURL(storage, name string, inline bool) string {
 	return u
 }
 
+// fileNodeSignedLandingURL 生成 HTTP 下载引导页链接（避免 HTTPS 页面直接触发 HTTP 下载被浏览器拦截）
+func fileNodeSignedLandingURL(storage, name string) string {
+	exp := nowUnix() + 3600
+	u := fileNodePublicBase() + "/d/" + url.PathEscape(filepath.Base(storage)) +
+		"?e=" + strconv.FormatInt(exp, 10) + "&s=" + fileNodeSign(storage, exp)
+	if strings.TrimSpace(name) != "" {
+		u += "&n=" + url.QueryEscape(name)
+	}
+	return u
+}
+
 func fileNodeRequest(method, storage string, body io.Reader, size int64) (*http.Request, error) {
 	base := fileNodeInternalBase()
 	if base == "" {
@@ -362,6 +373,27 @@ func runFileNode() {
 	_ = os.MkdirAll(hotfixDir, 0o755)
 	_ = os.MkdirAll(hotfixArchiveDir, 0o755)
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /d/{storage}", func(w http.ResponseWriter, r *http.Request) {
+		storage := filepath.Base(r.PathValue("storage"))
+		exp, err := strconv.ParseInt(r.URL.Query().Get("e"), 10, 64)
+		if err != nil || exp <= 0 {
+			http.Error(w, "链接无效", http.StatusForbidden)
+			return
+		}
+		sig := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("s")))
+		if !hmac.Equal([]byte(sig), []byte(fileNodeSign(storage, exp))) || nowUnix() > exp {
+			http.Error(w, "链接无效或已过期，请返回下载页重试", http.StatusForbidden)
+			return
+		}
+		name := strings.TrimSpace(r.URL.Query().Get("n"))
+		if name == "" {
+			name = storage
+		}
+		fileURL := "/f/" + url.PathEscape(storage) + "?e=" + strconv.FormatInt(exp, 10) + "&s=" + sig + "&n=" + url.QueryEscape(name)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>正在开始下载</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:#f4f6fb;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}.box{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:28px 30px;max-width:460px;width:calc(100% - 32px);box-shadow:0 8px 30px rgba(15,23,42,.06);text-align:center}h2{font-size:17px;margin:0 0 8px}p{font-size:13px;color:#64748b;line-height:1.7;margin:0 0 16px}a.btn{display:inline-block;padding:10px 20px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;font-size:14px}</style></head><body><div class='box'><h2>正在开始下载…</h2><p>如果没有自动开始，请点击下面的按钮下载。</p><a class='btn' id='dl' href='"+fileURL+"'>立即下载</a><script>setTimeout(function(){location.href=document.getElementById('dl').getAttribute('href');},80);</script></div></body></html>")
+	})
 	mux.HandleFunc("GET /f/{storage}", func(w http.ResponseWriter, r *http.Request) {
 		storage := filepath.Base(r.PathValue("storage"))
 		if storage == "" || storage == "." || storage == string(filepath.Separator) {
