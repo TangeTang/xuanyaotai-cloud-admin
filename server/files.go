@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	maxFileUpload   int64 = 100 << 20
+	maxFileUpload   int64 = 200 << 20
 	maxHotfixUpload int64 = 60 << 20
 )
 
@@ -305,7 +305,7 @@ func (s *Server) apiFileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if err := r.ParseMultipartForm(maxFileUpload + (8 << 20)); err != nil {
-		fail(w, 400, "bad_request", "上传失败，请确认文件大小不超过 100MB")
+		fail(w, 400, "bad_request", "上传失败，请确认文件大小不超过 200MB")
 		return
 	}
 	if r.MultipartForm != nil {
@@ -655,7 +655,7 @@ func (s *Server) apiReleaseUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if err := r.ParseMultipartForm(maxFileUpload + (8 << 20)); err != nil {
-		fail(w, 400, "bad_request", "上传失败，请确认安装包不超过 100MB")
+		fail(w, 400, "bad_request", "上传失败，请确认安装包不超过 200MB")
 		return
 	}
 	if r.MultipartForm != nil {
