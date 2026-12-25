@@ -543,6 +543,8 @@ func runFileNode() {
 		_ = os.Remove(filepath.Join(hotfixArchiveDir, storage))
 		ok(w, map[string]any{"message": "ok"})
 	})
+	mux.HandleFunc("GET /upload", renderDirectUploadPage)
+	mux.HandleFunc("POST /upload", handleDirectUploadPost)
 	mux.HandleFunc("GET /__internal/health", func(w http.ResponseWriter, r *http.Request) {
 		if !authOK(r) {
 			fail(w, 403, "forbidden", "无权访问")
