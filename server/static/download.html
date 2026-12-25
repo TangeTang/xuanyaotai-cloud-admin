@@ -514,24 +514,18 @@
       return d.url;
     });
   }
-  function openRemotePreview(url) {
-    var win = window.open('about:blank', '_blank');
+  function openResolvedLink(url, failMsg) {
     resolveRemote(url).then(function (u) {
-      if (win) { win.location.href = u; } else { window.location.href = u; }
-    }).catch(function (e) {
-      if (win) { try { win.close(); } catch (e2) {} }
-      alert(e.message || '打开失败，请重试');
-    });
+      var win = window.open(u, '_blank');
+      if (win) {
+        try { win.opener = null; } catch (e) {}
+      } else {
+        window.location.href = u;
+      }
+    }).catch(function (e) { alert(e.message || failMsg); });
   }
-  function downloadRemote(url) {
-    var win = window.open('about:blank', '_blank');
-    resolveRemote(url).then(function (u) {
-      if (win) { win.location.href = u; } else { window.location.href = u; }
-    }).catch(function (e) {
-      if (win) { try { win.close(); } catch (e2) {} }
-      alert(e.message || '下载失败，请重试');
-    });
-  }
+  function openRemotePreview(url) { openResolvedLink(url, '打开失败，请重试'); }
+  function downloadRemote(url) { openResolvedLink(url, '下载失败，请重试'); }
   function openPreview(url, title, isVid) {
     openRemotePreview(url);
     return;
