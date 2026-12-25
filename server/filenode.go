@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -134,6 +135,121 @@ func fileNodeDelete(storage string) error {
 	return nil
 }
 
+
+// ---------- 热更文件同步（后台仍在旧服务器运行，文件落到下载节点） ----------
+
+func fileNodeHotfixDir() string {
+	if d := strings.TrimSpace(os.Getenv("QIZHI_FILE_NODE_HOTFIX_DIR")); d != "" {
+		return d
+	}
+	return "/var/lib/xuanyao-hotfix"
+}
+
+func fileNodeHotfixArchiveDir() string {
+	if d := strings.TrimSpace(os.Getenv("QIZHI_FILE_NODE_HOTFIX_ARCHIVE_DIR")); d != "" {
+		return d
+	}
+	return "/var/lib/xuanyao-hotfix-archive"
+}
+
+func fileNodeHotfixPut(appID, name string, data []byte) error {
+	if !fileNodeEnabled() {
+		return nil
+	}
+	base := fileNodeInternalBase()
+	if base == "" {
+		return fmt.Errorf("file node not configured")
+	}
+	appID = normalizeHotfixAppID(appID)
+	req, err := http.NewRequest(http.MethodPut, base+"/__internal/hotfix/"+url.PathEscape(appID)+"/"+url.PathEscape(name), bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if host := strings.TrimSpace(os.Getenv("QIZHI_FILE_NODE_INTERNAL_HOST")); host != "" {
+		req.Host = host
+	}
+	req.Header.Set("X-File-Node-Token", fileNodeSecret())
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.ContentLength = int64(len(data))
+	resp, err := fileNodeClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("file node hotfix put status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func fileNodeHotfixArchivePut(storage, localPath string) error {
+	if !fileNodeEnabled() {
+		return nil
+	}
+	base := fileNodeInternalBase()
+	if base == "" {
+		return fmt.Errorf("file node not configured")
+	}
+	f, err := os.Open(localPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPut, base+"/__internal/hotfix_archive/"+url.PathEscape(filepath.Base(storage)), f)
+	if err != nil {
+		return err
+	}
+	if host := strings.TrimSpace(os.Getenv("QIZHI_FILE_NODE_INTERNAL_HOST")); host != "" {
+		req.Host = host
+	}
+	req.Header.Set("X-File-Node-Token", fileNodeSecret())
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.ContentLength = st.Size()
+	resp, err := fileNodeClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("file node hotfix archive put status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func fileNodeHotfixArchiveDelete(storage string) error {
+	if !fileNodeEnabled() {
+		return nil
+	}
+	base := fileNodeInternalBase()
+	if base == "" {
+		return nil
+	}
+	req, err := http.NewRequest(http.MethodDelete, base+"/__internal/hotfix_archive/"+url.PathEscape(filepath.Base(storage)), nil)
+	if err != nil {
+		return err
+	}
+	if host := strings.TrimSpace(os.Getenv("QIZHI_FILE_NODE_INTERNAL_HOST")); host != "" {
+		req.Host = host
+	}
+	req.Header.Set("X-File-Node-Token", fileNodeSecret())
+	resp, err := fileNodeClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("file node hotfix archive delete status %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // syncFileToNodeAsync 上传完成后异步同步到文件节点
 func (s *Server) syncFileToNodeAsync(id int64, localPath, storage string) {
 	if !fileNodeEnabled() {
@@ -241,6 +357,10 @@ func runFileNode() {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Fatalf("create storage dir: %v", err)
 	}
+	hotfixDir := fileNodeHotfixDir()
+	hotfixArchiveDir := fileNodeHotfixArchiveDir()
+	_ = os.MkdirAll(hotfixDir, 0o755)
+	_ = os.MkdirAll(hotfixArchiveDir, 0o755)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /f/{storage}", func(w http.ResponseWriter, r *http.Request) {
 		storage := filepath.Base(r.PathValue("storage"))
@@ -335,6 +455,92 @@ func runFileNode() {
 			return
 		}
 		_ = os.Remove(filepath.Join(dir, storage))
+		ok(w, map[string]any{"message": "ok"})
+	})
+	mux.HandleFunc("PUT /__internal/hotfix/{app}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !authOK(r) {
+			fail(w, 403, "forbidden", "无权访问")
+			return
+		}
+		app := normalizeHotfixAppID(r.PathValue("app"))
+		name := filepath.Base(r.PathValue("name"))
+		if app == "" || !hotfixAppIDRe.MatchString(app) || (name != "script.lc" && name != "manifest.txt" && name != "manifest.sig") {
+			fail(w, 400, "bad_request", "非法热更文件")
+			return
+		}
+		targetDir := hotfixDir
+		if app != "default" {
+			targetDir = filepath.Join(hotfixDir, app)
+		}
+		if err := os.MkdirAll(targetDir, 0o755); err != nil {
+			fail(w, 500, "server_error", "创建热更目录失败")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		tmp := filepath.Join(targetDir, "."+name+".tmp-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			fail(w, 500, "server_error", "写入热更文件失败")
+			return
+		}
+		n, err := io.Copy(out, r.Body)
+		cerr := out.Close()
+		if err != nil || cerr != nil {
+			_ = os.Remove(tmp)
+			fail(w, 500, "server_error", "保存热更文件失败")
+			return
+		}
+		if err := os.Rename(tmp, filepath.Join(targetDir, name)); err != nil {
+			_ = os.Remove(tmp)
+			fail(w, 500, "server_error", "保存热更文件失败")
+			return
+		}
+		_ = os.Chmod(filepath.Join(targetDir, name), 0o644)
+		ok(w, map[string]any{"message": "ok", "size": n})
+	})
+	mux.HandleFunc("PUT /__internal/hotfix_archive/{storage}", func(w http.ResponseWriter, r *http.Request) {
+		if !authOK(r) {
+			fail(w, 403, "forbidden", "无权访问")
+			return
+		}
+		storage := filepath.Base(r.PathValue("storage"))
+		if storage == "" || storage == "." || storage == string(filepath.Separator) {
+			fail(w, 400, "bad_request", "非法文件名")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		tmp := filepath.Join(hotfixArchiveDir, "."+storage+".tmp-"+strconv.FormatInt(time.Now().UnixNano(), 10))
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			fail(w, 500, "server_error", "写入热更归档失败")
+			return
+		}
+		n, err := io.Copy(out, r.Body)
+		cerr := out.Close()
+		if err != nil || cerr != nil {
+			_ = os.Remove(tmp)
+			fail(w, 500, "server_error", "保存热更归档失败")
+			return
+		}
+		if err := os.Rename(tmp, filepath.Join(hotfixArchiveDir, storage)); err != nil {
+			_ = os.Remove(tmp)
+			fail(w, 500, "server_error", "保存热更归档失败")
+			return
+		}
+		_ = os.Chmod(filepath.Join(hotfixArchiveDir, storage), 0o644)
+		ok(w, map[string]any{"message": "ok", "size": n})
+	})
+	mux.HandleFunc("DELETE /__internal/hotfix_archive/{storage}", func(w http.ResponseWriter, r *http.Request) {
+		if !authOK(r) {
+			fail(w, 403, "forbidden", "无权访问")
+			return
+		}
+		storage := filepath.Base(r.PathValue("storage"))
+		if storage == "" || storage == "." || storage == string(filepath.Separator) {
+			fail(w, 400, "bad_request", "非法文件名")
+			return
+		}
+		_ = os.Remove(filepath.Join(hotfixArchiveDir, storage))
 		ok(w, map[string]any{"message": "ok"})
 	})
 	mux.HandleFunc("GET /__internal/health", func(w http.ResponseWriter, r *http.Request) {
