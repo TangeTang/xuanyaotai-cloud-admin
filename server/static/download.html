@@ -527,15 +527,26 @@
   function openRemotePreview(url) { openResolvedLink(url, '打开失败，请重试'); }
   function downloadRemote(url) { openResolvedLink(url, '下载失败，请重试'); }
   function openPreview(url, title, isVid) {
-    openRemotePreview(url);
-    return;
-    if (!isVid) { window.open(url, '_blank', 'noopener'); return; }
-    el('playerTitle').textContent = title || '视频教程';
-    playerMask.classList.remove('hidden');
-    playerVideo.src = url;
-    document.body.style.overflow = 'hidden';
-    try { var pr = playerVideo.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    if (!isVid) { openResolvedLink(url, '打开失败，请重试'); return; }
+    resolveRemote(url).then(function (u) {
+      var src = u;
+      if (location.protocol === 'https:' && u.indexOf('http://') === 0) {
+        src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'proxy=1';
+      }
+      el('playerTitle').textContent = title || '视频教程';
+      playerMask.classList.remove('hidden');
+      playerVideo.src = src;
+      document.body.style.overflow = 'hidden';
+      try { var pr = playerVideo.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    }).catch(function (e) { alert(e.message || '视频加载失败，请重试'); });
   }
+  playerVideo.addEventListener('error', function () {
+    var src = playerVideo.getAttribute('src') || '';
+    if (src && location.protocol === 'https:' && src.indexOf('http://') === 0) {
+      closePreview();
+      window.open(src, '_blank', 'noopener');
+    }
+  });
   function closePreview() {
     try { playerVideo.pause(); } catch (e) {}
     playerVideo.removeAttribute('src');
@@ -560,28 +571,37 @@
     return text.replace(/^\uFEFF/, '');
   }
   function openDoc(url, title) {
-    openRemotePreview(url);
-    return;
-    el('docTitle').textContent = title || '文档资料';
-    docText.textContent = '';
-    docText.classList.add('hidden');
-    docState.textContent = '正在加载文档…';
-    docState.classList.remove('hidden');
-    docMask.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
-    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
-      if (!res.ok) throw new Error(res.status === 403 ? '请刷新页面或输入访问密码后再查看' : '文档加载失败（' + res.status + '）');
-      return res.arrayBuffer();
-    }).then(function (buf) {
-      if (docMask.classList.contains('hidden')) return;
-      var text = decodeDocContent(buf);
-      docText.textContent = text.trim() ? text : '（文档内容为空）';
-      docText.classList.remove('hidden');
-      docState.classList.add('hidden');
-    }).catch(function (err) {
-      if (docMask.classList.contains('hidden')) return;
-      docState.textContent = (err && err.message) || '文档加载失败，请稍后重试';
-    });
+    resolveRemote(url).then(function (u) {
+      el('docTitle').textContent = title || '文档资料';
+      docText.textContent = '';
+      docText.classList.add('hidden');
+      docState.textContent = '正在加载文档…';
+      docState.classList.remove('hidden');
+      docMask.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      var fetchURL = u;
+      if (location.protocol === 'https:' && u.indexOf('http://') === 0) {
+        fetchURL = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'proxy=1';
+      }
+      fetch(fetchURL, { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error(res.status === 403 ? '请刷新页面或输入访问密码后再查看' : '文档加载失败（' + res.status + '）');
+        return res.arrayBuffer();
+      }).then(function (buf) {
+        if (docMask.classList.contains('hidden')) return;
+        var text = decodeDocContent(buf);
+        docText.textContent = text.trim() ? text : '（文档内容为空）';
+        docText.classList.remove('hidden');
+        docState.classList.add('hidden');
+      }).catch(function (err) {
+        if (location.protocol === 'https:' && u.indexOf('http://') === 0) {
+          closeDoc();
+          window.open(u, '_blank', 'noopener');
+          return;
+        }
+        if (docMask.classList.contains('hidden')) return;
+        docState.textContent = (err && err.message) || '文档加载失败，请稍后重试';
+      });
+    }).catch(function (e) { alert(e.message || '文档加载失败，请重试'); });
   }
   function closeDoc() {
     docMask.classList.add('hidden');
