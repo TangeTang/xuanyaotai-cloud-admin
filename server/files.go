@@ -230,6 +230,7 @@ func (s *Server) storeUploadedFile(ctx context.Context, src io.Reader, hdr *mult
 				fmt.Fprintf(os.Stderr, "[files] insert failed: %v\n", err)
 				return nil, errors.New("保存文件记录失败")
 			}
+			s.syncFileToNodeAsync(id, finalPath, storage)
 			return &storedFile{ID: id, Slug: slug, Name: strings.TrimSpace(name), DisplayName: displayName, Original: orig, Ext: ext, Mime: mimeType,
 				SHA256: sha, Storage: storage, Size: size, Category: category, Desc: strings.TrimSpace(desc), Enabled: true, AllowDownload: allowDownload,
 				CreatedBy: actor, CreatedAt: now}, nil
@@ -401,6 +402,7 @@ func (s *Server) apiFileDelete(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM files WHERE id=$1`, id)
 	if storage != "" {
 		_ = os.Remove(filepath.Join(filesStoreDir(), filepath.Base(storage)))
+		_ = fileNodeDelete(storage)
 	}
 	s.addLog(ctx, "default", "file_delete", "", "", clientIP(r), "删除文件 "+name, actor.Name)
 	ok(w, map[string]any{"message": "文件已删除"})
@@ -416,9 +418,9 @@ func (s *Server) httpPublicFile(w http.ResponseWriter, r *http.Request) {
 	var id int64
 	var name, mimeType, storage string
 	var size int64
-	var allowDownload bool
-	err := s.db.QueryRow(ctx, `SELECT id,name,mime,size,storage_name,COALESCE(allow_download,TRUE) FROM files WHERE slug=$1 AND enabled=TRUE`, slug).
-		Scan(&id, &name, &mimeType, &size, &storage, &allowDownload)
+	var allowDownload, nodeReady bool
+	err := s.db.QueryRow(ctx, `SELECT id,name,mime,size,storage_name,COALESCE(allow_download,TRUE),COALESCE(node_ready,FALSE) FROM files WHERE slug=$1 AND enabled=TRUE`, slug).
+		Scan(&id, &name, &mimeType, &size, &storage, &allowDownload, &nodeReady)
 	if err != nil {
 		fail(w, 404, "not_found", "文件不存在或已停用")
 		return
@@ -450,6 +452,10 @@ func (s *Server) httpPublicFile(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = s.db.Exec(ctx, `UPDATE files SET downloads=downloads+1 WHERE id=$1`, id)
 	_, _ = s.db.Exec(ctx, `UPDATE app_releases SET downloads=downloads+1 WHERE file_id=$1`, id)
+	if fileNodeEnabled() && nodeReady {
+		http.Redirect(w, r, fileNodeSignedURL(storage, name, r.URL.Query().Get("inline") == "1"), http.StatusFound)
+		return
+	}
 	http.ServeContent(w, r, name, st.ModTime(), f)
 }
 
@@ -580,6 +586,14 @@ func (s *Server) apiFileContentSave(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.db.Exec(ctx, `UPDATE files SET size=$1, sha256=$2 WHERE id=$3`, int64(len(b)), newSHA, id); err != nil {
 		fail(w, 500, "server_error", "文件已写入，但更新文件记录失败")
 		return
+	}
+	if fileNodeEnabled() {
+		if err := fileNodePut(p, storage); err != nil {
+			fmt.Fprintf(os.Stderr, "[filenode] sync edited file %s failed: %v\n", storage, err)
+			_, _ = s.db.Exec(ctx, `UPDATE files SET node_ready=FALSE WHERE id=$1`, id)
+		} else {
+			_, _ = s.db.Exec(ctx, `UPDATE files SET node_ready=TRUE WHERE id=$1`, id)
+		}
 	}
 	detail := fmt.Sprintf("在线编辑文本 %s（%d 字节 → %d 字节）", name, oldSize, len(b))
 	s.addLog(ctx, "default", "file_content_edit", "", "", clientIP(r), detail, actor.Name)
