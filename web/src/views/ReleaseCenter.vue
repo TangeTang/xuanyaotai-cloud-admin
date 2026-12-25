@@ -135,6 +135,7 @@ async function loadHotfix() {
 /* ---------- file upload / edit ---------- */
 const fileOpen = ref(false)
 const fileBusy = ref(false)
+const fileProgress = ref(null)
 const fileErr = ref('')
 const fileInput = ref(null)
 const fileForm = reactive({ id: 0, name: '', display_name: '', category: 'file', description: '', enabled: true, allow_download: true, file: null })
@@ -180,7 +181,8 @@ async function saveFile() {
       fd.append('category', fileForm.category)
       fd.append('description', fileForm.description)
       fd.append('allow_download', fileForm.allow_download ? '1' : '0')
-      await upload('/files/upload', fd)
+      fileProgress.value = { percent: 0, loaded: 0, total: fileForm.file.size || 0 }
+      await upload('/files/upload', fd, (p) => { fileProgress.value = p })
       toast('文件已上传')
     }
     fileOpen.value = false
@@ -189,6 +191,7 @@ async function saveFile() {
     fileErr.value = e.message
   } finally {
     fileBusy.value = false
+    fileProgress.value = null
   }
 }
 async function deleteFile(f) {
@@ -395,6 +398,7 @@ async function deleteSpace(s) {
 /* ---------- app releases ---------- */
 const relOpen = ref(false)
 const relBusy = ref(false)
+const relProgress = ref(null)
 const relErr = ref('')
 const relInput = ref(null)
 const relForm = reactive({
@@ -475,7 +479,8 @@ async function saveRelease() {
       fd.append('gray_devices', relForm.gray_devices || '')
       fd.append('changelog', relForm.changelog)
       fd.append('name', `${appName(relForm.app_id)}-${relForm.version_name.trim()}.apk`)
-      await upload('/releases/upload', fd)
+      relProgress.value = { percent: 0, loaded: 0, total: relForm.file.size || 0 }
+      await upload('/releases/upload', fd, (p) => { relProgress.value = p })
       toast('应用版本已上传发布，安装包已保存到「应用更新」')
     }
     relOpen.value = false
@@ -484,6 +489,7 @@ async function saveRelease() {
     relErr.value = e.message
   } finally {
     relBusy.value = false
+    relProgress.value = null
   }
 }
 async function deleteRelease(r) {
@@ -522,6 +528,7 @@ async function rollbackRelease(r) {
 /* ---------- hotfix ---------- */
 const hotOpen = ref(false)
 const hotBusy = ref(false)
+const hotProgress = ref(null)
 const hotErr = ref('')
 const hotInput = ref(null)
 const hotForm = reactive({ app_id: 'default', version: '', target_sha256: '', notes: '', publish: true, file: null })
@@ -559,7 +566,8 @@ async function saveHotfix() {
     fd.append('target_sha256', hotForm.target_sha256.trim())
     fd.append('notes', hotForm.notes)
     fd.append('publish', hotForm.publish ? '1' : '0')
-    await upload('/hotfix/upload', fd)
+    hotProgress.value = { percent: 0, loaded: 0, total: hotForm.file.size || 0 }
+    await upload('/hotfix/upload', fd, (p) => { hotProgress.value = p })
     toast(hotForm.publish ? '热更已签名并发布' : '热更版本已保存')
     hotOpen.value = false
     loadHotfix()
@@ -567,6 +575,7 @@ async function saveHotfix() {
     hotErr.value = e.message
   } finally {
     hotBusy.value = false
+    hotProgress.value = null
   }
 }
 async function activateHotfix(h) {
@@ -911,10 +920,17 @@ onMounted(loadAll)
           <textarea class="textarea" v-model="fileForm.description" rows="2" maxlength="500" placeholder="选填，展示在列表中" style="min-height:60px"></textarea>
         </div>
       </div>
+      <div v-if="fileBusy && fileProgress" class="up-progress">
+        <div class="up-progress-head">
+          <span>{{ fileProgress.percent >= 100 ? '上传完成，正在保存文件…' : '正在上传 ' + fmtSize(fileProgress.loaded) + ' / ' + fmtSize(fileProgress.total) }}</span>
+          <span class="strong">{{ fileProgress.percent }}%</span>
+        </div>
+        <div class="up-progress-bar"><div class="up-progress-fill" :style="{ width: fileProgress.percent + '%' }"></div></div>
+      </div>
       <div v-if="fileErr" style="color:#b91c1c;font-size:12.5px;margin-top:10px">{{ fileErr }}</div>
       <template #footer>
-        <button class="btn btn-ghost" @click="fileOpen = false">取消</button>
-        <button class="btn" :disabled="fileBusy" @click="saveFile">{{ fileBusy ? '处理中…' : (fileForm.id ? '保存修改' : '开始上传') }}</button>
+        <button class="btn btn-ghost" :disabled="fileBusy" @click="fileOpen = false">取消</button>
+        <button class="btn" :disabled="fileBusy" @click="saveFile">{{ fileBusy ? (fileProgress ? (fileProgress.percent >= 100 ? '保存中…' : '上传中 ' + fileProgress.percent + '%') : '处理中…') : (fileForm.id ? '保存修改' : '开始上传') }}</button>
       </template>
     </Modal>
 
@@ -1091,10 +1107,17 @@ onMounted(loadAll)
           <textarea class="textarea" v-model="relForm.changelog" rows="4" maxlength="2000" placeholder="展示在客户端更新弹窗中，支持多行文本"></textarea>
         </div>
       </div>
+      <div v-if="relBusy && relProgress" class="up-progress">
+        <div class="up-progress-head">
+          <span>{{ relProgress.percent >= 100 ? '上传完成，正在发布版本…' : '正在上传 ' + fmtSize(relProgress.loaded) + ' / ' + fmtSize(relProgress.total) }}</span>
+          <span class="strong">{{ relProgress.percent }}%</span>
+        </div>
+        <div class="up-progress-bar"><div class="up-progress-fill" :style="{ width: relProgress.percent + '%' }"></div></div>
+      </div>
       <div v-if="relErr" style="color:#b91c1c;font-size:12.5px;margin-top:10px">{{ relErr }}</div>
       <template #footer>
-        <button class="btn btn-ghost" @click="relOpen = false">取消</button>
-        <button class="btn" :disabled="relBusy" @click="saveRelease">{{ relBusy ? '处理中…' : (relForm.id ? '保存修改' : '上传并发布') }}</button>
+        <button class="btn btn-ghost" :disabled="relBusy" @click="relOpen = false">取消</button>
+        <button class="btn" :disabled="relBusy" @click="saveRelease">{{ relBusy ? (relProgress ? (relProgress.percent >= 100 ? '发布中…' : '上传中 ' + relProgress.percent + '%') : '处理中…') : (relForm.id ? '保存修改' : '上传并发布') }}</button>
       </template>
     </Modal>
 
@@ -1134,10 +1157,17 @@ onMounted(loadAll)
           <input class="input" v-model="hotForm.notes" maxlength="300" placeholder="例如：关闭云控轮询与心跳上报" />
         </div>
       </div>
+      <div v-if="hotBusy && hotProgress" class="up-progress">
+        <div class="up-progress-head">
+          <span>{{ hotProgress.percent >= 100 ? '上传完成，正在签名发布…' : '正在上传 ' + fmtSize(hotProgress.loaded) + ' / ' + fmtSize(hotProgress.total) }}</span>
+          <span class="strong">{{ hotProgress.percent }}%</span>
+        </div>
+        <div class="up-progress-bar"><div class="up-progress-fill" :style="{ width: hotProgress.percent + '%' }"></div></div>
+      </div>
       <div v-if="hotErr" style="color:#b91c1c;font-size:12.5px;margin-top:10px">{{ hotErr }}</div>
       <template #footer>
-        <button class="btn btn-ghost" @click="hotOpen = false">取消</button>
-        <button class="btn" :disabled="hotBusy" @click="saveHotfix">{{ hotBusy ? '签名发布中…' : '签名并发布' }}</button>
+        <button class="btn btn-ghost" :disabled="hotBusy" @click="hotOpen = false">取消</button>
+        <button class="btn" :disabled="hotBusy" @click="saveHotfix">{{ hotBusy ? (hotProgress ? (hotProgress.percent >= 100 ? '签名发布中…' : '上传中 ' + hotProgress.percent + '%') : '签名发布中…') : '签名并发布' }}</button>
       </template>
     </Modal>
   </div>
@@ -1173,4 +1203,8 @@ onMounted(loadAll)
   .seg-tabs { width: 100%; border-radius: 16px; }
   .seg-tabs button { flex: 1 1 40%; justify-content: center; padding: 8px 6px; }
 }
+.up-progress { margin-top: 12px; }
+.up-progress-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.up-progress-bar { height: 8px; border-radius: 999px; background: rgba(12, 27, 51, .08); overflow: hidden; }
+.up-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2563eb, #38bdf8); transition: width .15s ease; }
 </style>
