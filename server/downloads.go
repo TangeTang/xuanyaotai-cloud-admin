@@ -591,6 +591,10 @@ func (s *Server) httpDownloadSpacePreview(w http.ResponseWriter, r *http.Request
 		fail(w, 404, "not_found", "文件不存在或已从下载空间移除")
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("proxy")), "1") && fileNodeEnabled() && nodeReady {
+		s.proxyNodePreview(w, r, storage, name)
+		return
+	}
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "json") {
 		if fileNodeEnabled() && nodeReady {
 			ok(w, map[string]any{"url": fileNodeSignedURL(storage, name, true)})
@@ -626,4 +630,36 @@ func (s *Server) httpDownloadSpacePreview(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
+// proxyNodePreview 通过旧服务器 HTTPS 转发文件节点预览（用于 HTTPS 页面内嵌播放/查看，避免混合内容拦截）
+func (s *Server) proxyNodePreview(w http.ResponseWriter, r *http.Request, storage, name string) {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, fileNodeSignedURL(storage, name, true), nil)
+	if err != nil {
+		fail(w, 500, "server_error", "预览失败")
+		return
+	}
+	if v := r.Header.Get("Range"); v != "" {
+		req.Header.Set("Range", v)
+	}
+	if v := r.Header.Get("If-Range"); v != "" {
+		req.Header.Set("If-Range", v)
+	}
+	client := &http.Client{Timeout: 0}
+	resp, err := client.Do(req)
+	if err != nil {
+		fail(w, 502, "preview_failed", "文件节点暂时不可用")
+		return
+	}
+	defer resp.Body.Close()
+	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+		if v := resp.Header.Get(k); v != "" {
+			w.Header().Set(k, v)
+		}
+	}
+	w.Header().Set("Content-Disposition", inlineDisposition(name))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
 }
