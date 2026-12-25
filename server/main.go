@@ -179,6 +179,8 @@ func (s *Server) routes() http.Handler {
 	// --- file library / app releases / hotfix ---
 	mux.HandleFunc("GET /api/v1/files", s.apiFilesList)
 	mux.HandleFunc("POST /api/v1/files/upload", s.apiFileUpload)
+	mux.HandleFunc("POST /api/v1/files/upload-ticket", s.apiFileUploadTicket)
+	mux.HandleFunc("POST /api/v1/internal/file-register", s.apiInternalFileRegister)
 	mux.HandleFunc("POST /api/v1/files/update", s.apiFileUpdate)
 	mux.HandleFunc("GET /api/v1/files/content", s.apiFileContentGet)
 	mux.HandleFunc("POST /api/v1/files/content/save", s.apiFileContentSave)
