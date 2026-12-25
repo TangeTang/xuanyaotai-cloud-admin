@@ -870,7 +870,7 @@ onMounted(loadAll)
         <div class="field full">
           <label>选择文件 <span v-if="!fileForm.id" class="req">*</span></label>
           <input ref="fileInput" type="file" class="input" :disabled="!!fileForm.id" :accept="fileForm.category === 'docs' ? '.txt,text/plain' : ''" @change="pickFile" />
-          <span class="form-hint">支持任意类型文件，单个不超过 100MB；上传后自动生成公开下载链接</span>
+          <span class="form-hint">支持任意类型文件，单个不超过 200MB；上传后自动生成公开下载链接</span>
         </div>
         <div class="field full">
           <label>文件名称 <span class="req">*</span></label>
@@ -1055,7 +1055,7 @@ onMounted(loadAll)
         <div class="field full" v-if="!relForm.id">
           <label>APK 安装包 <span class="req">*</span></label>
           <input ref="relInput" type="file" accept=".apk,application/vnd.android.package-archive" class="input" @change="pickApk" />
-          <span class="form-hint">仅支持 .apk，单个不超过 100MB；安装包独立保存在「应用更新」，不会出现在「文件下载」中；需要客户下载时，在「客户下载」的「应用更新」分组里勾选即可</span>
+          <span class="form-hint">仅支持 .apk，单个不超过 200MB；安装包独立保存在「应用更新」，不会出现在「文件下载」中；需要客户下载时，在「客户下载」的「应用更新」分组里勾选即可</span>
         </div>
         <div class="field">
           <label>最低支持版本代号</label>
