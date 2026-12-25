@@ -431,9 +431,9 @@
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg> 查看文档' +
       '</button>';
     } else if (allowDownload) {
-      action = '<a class="dl-btn" href="' + esc(f.download_url) + '" download>' +
+      action = '<button type="button" class="dl-btn" data-download="' + esc(f.download_url) + '">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg> 下载' +
-      '</a>';
+      '</button>';
     } else if (isVideo(f)) {
       action = '<button type="button" class="view-btn" data-preview="' + esc(f.preview_url) + '" data-title="' + esc(title) + '" data-video="1">' +
         '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> 在线观看' +
@@ -505,7 +505,36 @@
 
   var playerMask = el('playerMask');
   var playerVideo = el('playerVideo');
+  function resolveRemote(url) {
+    var sep = url.indexOf('?') >= 0 ? '&' : '?';
+    return fetch(url + sep + 'format=json', { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+      return res.json();
+    }).then(function (d) {
+      if (!d || !d.ok || !d.url) throw new Error((d && d.message) || '获取文件地址失败');
+      return d.url;
+    });
+  }
+  function openRemotePreview(url) {
+    var win = window.open('about:blank', '_blank');
+    resolveRemote(url).then(function (u) {
+      if (win) { win.location.href = u; } else { window.location.href = u; }
+    }).catch(function (e) {
+      if (win) { try { win.close(); } catch (e2) {} }
+      alert(e.message || '打开失败，请重试');
+    });
+  }
+  function downloadRemote(url) {
+    var win = window.open('about:blank', '_blank');
+    resolveRemote(url).then(function (u) {
+      if (win) { win.location.href = u; } else { window.location.href = u; }
+    }).catch(function (e) {
+      if (win) { try { win.close(); } catch (e2) {} }
+      alert(e.message || '下载失败，请重试');
+    });
+  }
   function openPreview(url, title, isVid) {
+    openRemotePreview(url);
+    return;
     if (!isVid) { window.open(url, '_blank', 'noopener'); return; }
     el('playerTitle').textContent = title || '视频教程';
     playerMask.classList.remove('hidden');
@@ -537,6 +566,8 @@
     return text.replace(/^\uFEFF/, '');
   }
   function openDoc(url, title) {
+    openRemotePreview(url);
+    return;
     el('docTitle').textContent = title || '文档资料';
     docText.textContent = '';
     docText.classList.add('hidden');
@@ -571,6 +602,12 @@
     if (!docMask.classList.contains('hidden')) closeDoc();
   });
   el('list').addEventListener('click', function (e) {
+    var dl = e.target && e.target.closest ? e.target.closest('[data-download]') : null;
+    if (dl) {
+      e.preventDefault();
+      downloadRemote(dl.getAttribute('data-download') || '');
+      return;
+    }
     var btn = e.target && e.target.closest ? e.target.closest('.view-btn') : null;
     if (!btn) return;
     if (btn.getAttribute('data-doc') === '1') {
