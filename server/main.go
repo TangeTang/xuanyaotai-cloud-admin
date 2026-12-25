@@ -387,6 +387,10 @@ func main() {
 		runMigrate(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "filenode" {
+		runFileNode()
+		return
+	}
 
 	listen := os.Getenv("QIZHI_LISTEN")
 	if listen == "" {
@@ -412,6 +416,7 @@ func main() {
 
 	go s.webhookWorker(ctx)
 	go s.maintenanceWorker(ctx)
+	go s.fileNodeSyncWorker(ctx)
 
 	srv := &http.Server{
 		Addr:              listen,
