@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>文件下载空间</title>
+<style>
+  :root {
+    --ink: #0c1b33; --muted: #526480; --dim: #8093ad;
+    --pri: #2563eb; --pri-2: #1d4ed8; --amber: #f0a65c;
+    --line: rgba(12, 27, 51, .09); --glass: rgba(255, 255, 255, .78);
+    --radius: 24px; --shadow: 0 18px 50px rgba(21, 55, 110, .10), inset 0 1px 0 rgba(255, 255, 255, .9);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: "Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(135deg, #eef6ff 0%, #f7fbff 38%, #fbfaf7 66%, #fff0dd 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before, body::after {
+    content: ''; position: fixed; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 0;
+  }
+  body::before { width: 440px; height: 440px; left: -160px; top: -140px; background: rgba(125, 211, 252, .38); }
+  body::after { width: 420px; height: 420px; right: -160px; bottom: -180px; background: rgba(255, 206, 160, .48); }
+  .page { position: relative; z-index: 1; max-width: 880px; margin: 0 auto; padding: 26px 18px 44px; }
+  .hidden { display: none !important; }
+  .glass {
+    background: var(--glass); border: 1px solid rgba(255, 255, 255, .9);
+    box-shadow: var(--shadow); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  .top-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .space-mark {
+    width: 40px; height: 40px; border-radius: 13px; flex: none; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 800; font-size: 18px;
+    background: linear-gradient(145deg, #0b1b33, #173e86 52%, #2f7bf6);
+    box-shadow: 0 8px 18px rgba(37, 99, 235, .24), inset 0 1px 0 rgba(255, 255, 255, .35);
+  }
+  .top-title { font-size: 15px; font-weight: 800; letter-spacing: -.1px; line-height: 1.25; }
+  .top-sub { font-size: 10.5px; font-weight: 600; color: var(--dim); letter-spacing: .12em; margin-top: 2px; }
+  .secure-chip {
+    display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 7px 11px; border-radius: 999px;
+    background: rgba(255, 255, 255, .78); border: 1px solid rgba(255, 255, 255, .95);
+    color: #047857; font-size: 11.5px; font-weight: 700; box-shadow: 0 6px 18px rgba(21, 55, 110, .07);
+  }
+  .loading, .gate, .error-card { border-radius: var(--radius); padding: 46px 26px; text-align: center; }
+  .spinner {
+    width: 26px; height: 26px; display: inline-block; border-radius: 50%;
+    border: 3px solid rgba(37, 99, 235, .16); border-top-color: var(--pri); animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .gate { max-width: 460px; margin: 34px auto 0; padding: 38px 30px 32px; }
+  .lock-ring {
+    width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 20px; display: flex; align-items: center; justify-content: center;
+    color: #fff; background: linear-gradient(145deg, #0c1b33, #2563eb);
+    box-shadow: 0 14px 30px rgba(37, 99, 235, .26), inset 0 1px 0 rgba(255, 255, 255, .4);
+  }
+  .gate h1 { margin: 0 0 8px; font-size: 23px; letter-spacing: -.4px; font-weight: 800; }
+  .gate p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  .gate form { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
+  .gate input {
+    width: 100%; height: 46px; border-radius: 14px; border: 1px solid rgba(12, 27, 51, .12);
+    background: rgba(255, 255, 255, .96); padding: 0 15px; font-size: 15px; color: var(--ink); outline: none;
+    transition: border-color .16s, box-shadow .16s;
+  }
+  .gate input:focus { border-color: #60a5fa; box-shadow: 0 0 0 4px rgba(37, 99, 235, .12); }
+  .gate button, .retry-btn {
+    height: 46px; border: 0; border-radius: 14px; cursor: pointer; color: #fff; font-size: 14px; font-weight: 700;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8); box-shadow: 0 10px 24px rgba(37, 99, 235, .25);
+    transition: transform .15s, box-shadow .15s;
+  }
+  .gate button:hover { transform: translateY(-1px); box-shadow: 0 13px 28px rgba(37, 99, 235, .32); }
+  .gate button:disabled { opacity: .65; cursor: default; transform: none; }
+  .gate-err { min-height: 18px; color: #b91c1c; font-size: 12.5px; margin-top: 10px; }
+  .gate-tip { color: var(--dim); font-size: 11.5px; margin-top: 10px; }
+  .error-card { max-width: 460px; margin: 34px auto 0; }
+  .error-card h2 { margin: 14px 0 6px; font-size: 20px; }
+  .error-card p { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .retry-btn { padding: 0 24px; }
+  .hero {
+    border-radius: var(--radius); padding: 24px 26px; display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 18px; flex-wrap: wrap; margin-bottom: 14px; position: relative; overflow: hidden;
+  }
+  .hero::after {
+    content: ''; position: absolute; right: -54px; top: -68px; width: 190px; height: 190px; border-radius: 50%;
+    border: 26px solid rgba(37, 99, 235, .08); pointer-events: none;
+  }
+  .kicker { font-size: 10px; font-weight: 800; letter-spacing: .16em; color: var(--pri); margin-bottom: 7px; }
+  .hero h1 { margin: 0 0 8px; font-size: 27px; line-height: 1.2; letter-spacing: -.6px; font-weight: 800; }
+  .hero p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.75; max-width: 56ch; white-space: pre-wrap; word-break: break-word; }
+  .hero-meta { display: flex; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
+  .meta-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    background: rgba(238, 245, 255, .9); color: #1e40af; border: 1px solid rgba(37, 99, 235, .12);
+  }
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 12px; }
+  .search {
+    flex: 1; min-width: 220px; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 13px;
+    background: rgba(255, 255, 255, .8); border: 1px solid rgba(255, 255, 255, .95); border-radius: 14px;
+    box-shadow: 0 8px 22px rgba(21, 55, 110, .06);
+  }
+  .search svg { color: var(--dim); flex: none; }
+  .search input { border: 0; background: transparent; outline: none; flex: 1; font-size: 13px; color: var(--ink); min-width: 0; }
+  .cats { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cat-btn {
+    border: 1px solid rgba(12, 27, 51, .07); background: rgba(255, 255, 255, .68); color: var(--muted);
+    border-radius: 999px; padding: 8px 12px; font-size: 12px; font-weight: 700; cursor: pointer; transition: .15s;
+  }
+  .cat-btn:hover { color: var(--ink); background: #fff; }
+  .cat-btn.on { background: #0c1b33; color: #fff; border-color: #0c1b33; box-shadow: 0 6px 14px rgba(12, 27, 51, .18); }
+  .list { border-radius: var(--radius); padding: 8px; }
+  .list.grouped { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .section-block { border-radius: 22px; padding: 4px 8px 8px; }
+  .section-head { display: flex; align-items: center; gap: 8px; padding: 12px 11px 11px; cursor: pointer; list-style: none; user-select: none; border-radius: 16px; transition: background .15s; }
+  .section-head::-webkit-details-marker { display: none; }
+  .section-head:hover { background: rgba(238, 245, 255, .62); }
+  .section-block[open] .section-head { padding-bottom: 7px; }
+  .section-bar { width: 4px; height: 17px; border-radius: 4px; background: linear-gradient(180deg, #60a5fa, #2563eb); flex: none; }
+  .section-head h2 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.2px; line-height: 1.3; }
+  .section-count { margin-left: auto; font-size: 11.5px; color: var(--dim); font-weight: 600; }
+  .section-chevron { flex: none; color: var(--muted); transition: transform .2s ease; }
+  .section-block[open] .section-chevron { transform: rotate(180deg); }
+  .section-body .file-row:first-child, .section-body .file-row + .file-row { border-top: 0; }
+  .section-body .file-row { border-radius: 16px; }
+  .file-row {
+    display: flex; align-items: center; gap: 14px; padding: 14px 14px; border-radius: 17px; transition: background .15s;
+  }
+  .file-row + .file-row { border-top: 1px solid rgba(12, 27, 51, .055); border-top-left-radius: 0; border-top-right-radius: 0; }
+  .file-row:hover { background: rgba(238, 245, 255, .62); }
+  .file-ico {
+    width: 46px; height: 46px; border-radius: 14px; flex: none; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 800; letter-spacing: .04em; color: #1d4ed8;
+    background: linear-gradient(145deg, #eef6ff, #dbeafe); border: 1px solid rgba(37, 99, 235, .12);
+  }
+  .file-ico.apk { background: linear-gradient(145deg, #eff6ff, #dbeafe); color: #1d4ed8; }
+  .file-ico.docs { background: linear-gradient(145deg, #fff7ed, #ffedd5); color: #b45309; border-color: rgba(180, 83, 9, .12); }
+  .file-ico.video { background: linear-gradient(145deg, #fdf2f8, #fce7f3); color: #be185d; border-color: rgba(190, 24, 93, .12); }
+  .file-ico.zip { background: linear-gradient(145deg, #f5f3ff, #ede9fe); color: #6d28d9; border-color: rgba(109, 40, 217, .12); }
+  .file-main { flex: 1; min-width: 0; }
+  .file-name { font-size: 14px; font-weight: 700; line-height: 1.45; word-break: break-word; }
+  .file-desc { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 3px; word-break: break-word; }
+  .file-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--dim); }
+  .file-meta .dot { width: 2.5px; height: 2.5px; border-radius: 50%; background: #b6c4d8; }
+  .cat-tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(37, 99, 235, .09); color: #1d4ed8; }
+  .cat-tag.docs { background: rgba(180, 83, 9, .1); color: #b45309; }
+  .cat-tag.video { background: rgba(190, 24, 93, .09); color: #be185d; }
+  .cat-tag.file { background: rgba(100, 116, 139, .12); color: #475569; }
+  .dl-btn {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 15px; border-radius: 999px;
+    background: #0c1b33; color: #fff; text-decoration: none; font-size: 12.5px; font-weight: 700;
+    box-shadow: 0 8px 18px rgba(12, 27, 51, .2); transition: .15s;
+  }
+  .dl-btn:hover { background: #2563eb; box-shadow: 0 10px 22px rgba(37, 99, 235, .28); transform: translateY(-1px); }
+  .view-btn {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 15px; border-radius: 999px;
+    background: rgba(238, 245, 255, .95); color: #1d4ed8; border: 1px solid rgba(37, 99, 235, .22);
+    font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: .15s;
+  }
+  .view-btn:hover { background: #dbeafe; transform: translateY(-1px); }
+  .view-tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(37, 99, 235, .09); color: #1d4ed8; }
+  .player-mask { position: fixed; inset: 0; z-index: 80; background: rgba(8, 20, 40, .58); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 18px; }
+  .player-card { width: min(860px, 100%); background: #0c1b33; border-radius: 22px; padding: 10px; box-shadow: 0 26px 70px rgba(0, 0, 0, .38); }
+  .player-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 10px; color: #fff; }
+  .player-title { font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .player-close { width: 32px; height: 32px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none; }
+  .player-close:hover { background: rgba(255, 255, 255, .24); }
+  .player-card video { display: block; width: 100%; max-height: 72vh; border-radius: 14px; background: #000; }
+  .doc-mask { position: fixed; inset: 0; z-index: 85; background: rgba(8, 20, 40, .55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 18px; }
+  .doc-card { width: min(760px, 100%); max-height: 86vh; background: #fff; border-radius: 22px; overflow: hidden; box-shadow: 0 26px 70px rgba(0, 0, 0, .32); display: flex; flex-direction: column; }
+  .doc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 14px 20px; border-bottom: 1px solid #e2e8f0; background: linear-gradient(135deg, #f8fbff, #eef5ff); }
+  .doc-title { font-size: 14px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-close { width: 32px; height: 32px; border-radius: 999px; border: 0; background: #e6eefb; color: #334155; cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none; }
+  .doc-close:hover { background: #d7e4f8; }
+  .doc-body { overflow: auto; padding: 18px 20px 22px; background: #fff; -webkit-overflow-scrolling: touch; }
+  .doc-body pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: Consolas, "SFMono-Regular", Menlo, "Microsoft YaHei", monospace; font-size: 13.5px; line-height: 1.8; color: #1e293b; }
+  .doc-state { padding: 30px 6px; text-align: center; color: var(--muted); font-size: 13px; }
+  .empty-box { border-radius: var(--radius); padding: 46px 20px; text-align: center; color: var(--muted); font-size: 13px; }
+  .empty-box b { display: block; color: var(--ink); font-size: 15px; margin: 10px 0 4px; }
+  .foot { text-align: center; color: var(--dim); font-size: 11.5px; line-height: 1.8; margin-top: 20px; }
+  @media (max-width: 620px) {
+    .page { padding: 18px 13px 34px; }
+    .hero { padding: 20px 18px; border-radius: 22px; }
+    .hero h1 { font-size: 23px; }
+    .gate { margin-top: 24px; padding: 32px 20px 26px; }
+    .list { border-radius: 20px; padding: 5px; }
+    .file-row { align-items: flex-start; flex-wrap: wrap; gap: 11px; padding: 13px 11px; }
+    .file-ico { width: 42px; height: 42px; border-radius: 13px; }
+    .file-main { flex: 1 1 calc(100% - 56px); }
+    .dl-btn, .view-btn { width: 100%; justify-content: center; margin-top: 2px; height: 40px; }
+    .doc-card { max-height: 88vh; border-radius: 18px; }
+    .doc-head { padding: 12px 12px 12px 16px; }
+    .doc-body { padding: 14px 15px 18px; }
+    .doc-body pre { font-size: 13px; line-height: 1.75; }
+    .search { min-width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div class="top-left">
+      <div class="space-mark" id="topMark">载</div>
+      <div>
+        <div class="top-title" id="topTitle">文件下载空间</div>
+        <div class="top-sub">DOWNLOAD SPACE</div>
+      </div>
+    </div>
+    <div class="secure-chip">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      安全下载
+    </div>
+  </header>
+
+  <section class="glass loading" id="loading">
+    <span class="spinner"></span>
+    <div style="margin-top:14px;color:var(--muted);font-size:13px">正在打开下载空间…</div>
+  </section>
+
+  <section class="glass error-card hidden" id="errorState">
+    <div class="lock-ring" style="background:linear-gradient(145deg,#475569,#94a3b8);box-shadow:none">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+    </div>
+    <h2>无法打开下载空间</h2>
+    <p id="errorText">下载空间不存在或已关闭</p>
+    <button class="retry-btn" id="retryBtn" type="button">重新加载</button>
+  </section>
+
+  <section class="glass gate hidden" id="gate">
+    <div class="lock-ring">
+      <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none"/></svg>
+    </div>
+    <h1 id="gateTitle">请输入访问密码</h1>
+    <p id="gateDesc">该下载空间受密码保护，请输入空间主人提供的访问密码。</p>
+    <form id="gateForm" autocomplete="off">
+      <input id="gatePwd" type="password" maxlength="64" placeholder="请输入访问密码" aria-label="访问密码" autocomplete="current-password" />
+      <button id="gateBtn" type="submit">进入下载空间</button>
+    </form>
+    <div class="gate-err" id="gateErr" role="alert"></div>
+    <div class="gate-tip">验证成功后可查看并下载空间内的全部文件</div>
+  </section>
+
+  <section class="hidden" id="content">
+    <div class="glass hero">
+      <div>
+        <div class="kicker">FILE DOWNLOAD SPACE</div>
+        <h1 id="spaceTitle">文件下载空间</h1>
+        <p id="spaceDesc"></p>
+      </div>
+      <div class="hero-meta">
+        <span class="meta-chip" id="fileCount">0 个文件</span>
+        <span class="meta-chip" id="updatedAt"></span>
+      </div>
+    </div>
+    <div class="toolbar">
+      <label class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="搜索文件名或说明" aria-label="搜索文件" />
+      </label>
+      <div class="cats" id="cats"></div>
+    </div>
+    <div class="glass list" id="list"></div>
+    <div class="glass empty-box hidden" id="emptyBox">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <b id="emptyTitle">暂无文件</b>
+      <span id="emptySub">当前下载空间中还没有可下载的文件</span>
+    </div>
+    <div class="foot">文件由下载空间提供 · 请确认来源，注意设备与账号安全</div>
+  </section>
+</div>
+
+<div class="player-mask hidden" id="playerMask" role="dialog" aria-modal="true" aria-label="视频在线播放">
+  <div class="player-card">
+    <div class="player-head">
+      <div class="player-title" id="playerTitle">视频教程</div>
+      <button class="player-close" id="playerClose" type="button" aria-label="关闭播放器">✕</button>
+    </div>
+    <video id="playerVideo" controls controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture playsinline preload="metadata"></video>
+  </div>
+</div>
+
+<div class="doc-mask hidden" id="docMask" role="dialog" aria-modal="true" aria-label="文档在线阅读">
+  <div class="doc-card">
+    <div class="doc-head">
+      <div class="doc-title" id="docTitle">文档资料</div>
+      <button class="doc-close" id="docClose" type="button" aria-label="关闭文档">✕</button>
+    </div>
+    <div class="doc-body">
+      <pre id="docText" class="hidden"></pre>
+      <div class="doc-state" id="docState">正在加载文档…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var path = location.pathname.replace(/\/+$/, '');
+  var slug = '';
+  try { slug = decodeURIComponent(path.split('/').pop() || ''); } catch (e) { slug = ''; }
+  if (slug === 'download' || slug === 'dl') slug = '';
+
+  var state = { title: '', desc: '', files: [], q: '', cat: '' };
+  var el = function (id) { return document.getElementById(id); };
+  var CATS = { apk: '安装包', docs: '文档资料', video: '视频教程', file: '通用文件' };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function fmtSize(n) {
+    n = Number(n || 0);
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB';
+    return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+  function fmtDate(ts) {
+    if (!ts) return '';
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    var p = function (x) { return String(x).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function iconText(f) {
+    var ext = String(f.ext || '').replace('.', '').toUpperCase();
+    if (f.category === 'apk' || ext === 'APK') return 'APK';
+    if (f.category === 'video') return 'VIDEO';
+    if (ext === 'ZIP' || ext === 'RAR' || ext === '7Z') return ext;
+    if (f.category === 'docs' || ext === 'PDF' || ext === 'DOC' || ext === 'DOCX' || ext === 'XLS' || ext === 'XLSX') return ext || 'DOC';
+    return ext ? ext.slice(0, 4) : 'FILE';
+  }
+  function iconClass(f) {
+    var ext = String(f.ext || '').replace('.', '').toUpperCase();
+    if (f.category === 'video' || ext === 'MP4' || ext === 'MOV' || ext === 'MKV' || ext === 'AVI' || ext === 'WEBM') return 'video';
+    if (ext === 'ZIP' || ext === 'RAR' || ext === '7Z') return 'zip';
+    if (f.category === 'docs') return 'docs';
+    if (f.category === 'apk') return 'apk';
+    return '';
+  }
+  function showOnly(id) {
+    ['loading', 'errorState', 'gate', 'content'].forEach(function (x) { el(x).classList.toggle('hidden', x !== id); });
+  }
+  function showError(msg) {
+    el('errorText').textContent = msg || '下载空间暂时无法访问，请稍后重试';
+    showOnly('errorState');
+  }
+  async function api(url, opt) {
+    var res = await fetch(url, opt);
+    var d = {};
+    try { d = await res.json(); } catch (e) {}
+    if (!res.ok || d.ok === false) throw new Error(d.message || ('请求失败 ' + res.status));
+    return d;
+  }
+  function setHeader(d) {
+    var title = d.title || '文件下载空间';
+    state.title = title;
+    el('topTitle').textContent = title;
+    el('topMark').textContent = Array.from(title.trim())[0] || '载';
+    document.title = title + ' · 文件下载';
+  }
+  function showGate(d) {
+    setHeader(d);
+    el('gateTitle').textContent = d.title || '请输入访问密码';
+    el('gateDesc').textContent = d.description || '该下载空间受密码保护，请输入空间主人提供的访问密码。';
+    el('gateErr').textContent = '';
+    showOnly('gate');
+    setTimeout(function () { el('gatePwd').focus(); }, 50);
+  }
+  function applySpace(d) {
+    setHeader(d);
+    if (d.locked) { showGate(d); return; }
+    state.desc = d.description || '';
+    state.files = Array.isArray(d.files) ? d.files : [];
+    el('spaceTitle').textContent = d.title || '文件下载空间';
+    var descEl = el('spaceDesc');
+    descEl.textContent = state.desc;
+    descEl.classList.toggle('hidden', !state.desc);
+    var upd = fmtDate(d.updated_at);
+    el('updatedAt').textContent = upd ? ('更新于 ' + upd) : '持续更新';
+    el('updatedAt').classList.toggle('hidden', !upd && false);
+    renderCats();
+    render();
+    showOnly('content');
+  }
+  function renderCats() {
+    var counts = { all: state.files.length, apk: 0, docs: 0, video: 0, file: 0 };
+    state.files.forEach(function (f) { counts[f.category] = (counts[f.category] || 0) + 1; });
+    var defs = [['', '全部'], ['apk', '安装包'], ['docs', '文档资料'], ['video', '视频教程'], ['file', '通用文件']];
+    var html = '';
+    defs.forEach(function (pair) {
+      var key = pair[0], label = pair[1];
+      var n = key === '' ? counts.all : (counts[key] || 0);
+      if (key && n === 0) return;
+      html += '<button type="button" class="cat-btn' + (state.cat === key ? ' on' : '') + '" data-cat="' + esc(key) + '">' + label + ' <span style="opacity:.65">' + n + '</span></button>';
+    });
+    el('cats').innerHTML = html;
+    Array.prototype.forEach.call(el('cats').querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () { state.cat = b.getAttribute('data-cat') || ''; renderCats(); render(); });
+    });
+  }
+  function isVideo(f) {
+    return iconClass(f) === 'video';
+  }
+  function isTextDoc(f) {
+    if (f.category !== 'docs') return false;
+    var ext = String(f.ext || '').toLowerCase();
+    var nm = String(f.name || '').toLowerCase();
+    return ext === '.txt' || /\.txt$/.test(nm);
+  }
+  function fileRowHtml(f) {
+    var cat = CATS[f.category] || '通用文件';
+    var title = f.display_name || f.name || '未命名文件';
+    var allowDownload = f.allow_download !== false;
+    var textDoc = isTextDoc(f);
+    var meta = '<span>' + esc(fmtSize(f.size)) + '</span>';
+    if (f.created_at) meta += '<span class="dot"></span><span>' + esc(fmtDate(f.created_at)) + '</span>';
+    if (textDoc) {
+      meta += '<span class="dot"></span><span class="view-tag">仅在线查看</span>';
+    } else if (allowDownload) {
+      meta += '<span class="dot"></span><span>已下载 ' + Number(f.downloads || 0) + ' 次</span>';
+    } else {
+      meta += '<span class="dot"></span><span class="view-tag">仅在线浏览</span>';
+    }
+    var action;
+    if (textDoc) {
+      action = '<button type="button" class="view-btn" data-doc="1" data-preview="' + esc(f.preview_url) + '" data-title="' + esc(title) + '">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg> 查看文档' +
+      '</button>';
+    } else if (allowDownload) {
+      action = '<a class="dl-btn" href="' + esc(f.download_url) + '" download>' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg> 下载' +
+      '</a>';
+    } else if (isVideo(f)) {
+      action = '<button type="button" class="view-btn" data-preview="' + esc(f.preview_url) + '" data-title="' + esc(title) + '" data-video="1">' +
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> 在线观看' +
+      '</button>';
+    } else {
+      action = '<button type="button" class="view-btn" data-preview="' + esc(f.preview_url) + '" data-title="' + esc(title) + '" data-video="0">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg> 在线浏览' +
+      '</button>';
+    }
+    return '<div class="file-row">' +
+      '<div class="file-ico ' + iconClass(f) + '">' + esc(iconText(f)) + '</div>' +
+      '<div class="file-main">' +
+        '<div class="file-name">' + esc(title) + '</div>' +
+        (f.description ? '<div class="file-desc">' + esc(f.description) + '</div>' : '') +
+        '<div class="file-meta"><span class="cat-tag ' + esc(f.category || 'file') + '">' + esc(cat) + '</span>' + meta + '</div>' +
+      '</div>' +
+      action +
+    '</div>';
+  }
+  function render() {
+    var q = state.q.trim().toLowerCase();
+    var list = state.files.filter(function (f) {
+      if (state.cat && f.category !== state.cat) return false;
+      if (!q) return true;
+      var title = String(f.display_name || '');
+      return (title + ' ' + String(f.name || '') + ' ' + String(f.description || '')).toLowerCase().indexOf(q) !== -1;
+    });
+    el('fileCount').textContent = state.files.length + ' 个文件';
+    var totalSize = state.files.reduce(function (a, f) { return a + Number(f.size || 0); }, 0);
+    if (state.files.length) {
+      el('fileCount').textContent = state.files.length + ' 个文件 · ' + fmtSize(totalSize);
+    }
+    if (!list.length) {
+      el('list').classList.add('hidden');
+      el('list').classList.remove('grouped');
+      el('emptyBox').classList.remove('hidden');
+      el('emptyTitle').textContent = state.files.length ? '没有找到匹配的文件' : '暂无文件';
+      el('emptySub').textContent = state.files.length ? '换个关键词或分类试试' : '当前下载空间中还没有可下载的文件';
+      return;
+    }
+    el('list').classList.remove('hidden');
+    el('emptyBox').classList.add('hidden');
+    var hasSections = state.files.some(function (f) { return String(f.section || '').trim() !== ''; });
+    if (hasSections) {
+      var groups = [];
+      var map = {};
+      list.forEach(function (f) {
+        var key = String(f.section || '').trim() || '其他文件';
+        if (!map[key]) { map[key] = { name: key, items: [] }; groups.push(map[key]); }
+        map[key].items.push(f);
+      });
+      var autoOpen = !!(q || state.cat);
+      el('list').classList.add('grouped');
+      el('list').innerHTML = groups.map(function (g) {
+        return '<details class="glass section-block"' + (autoOpen ? ' open' : '') + '>' +
+          '<summary class="section-head"><span class="section-bar"></span><h2>' + esc(g.name) + '</h2><span class="section-count">' + g.items.length + ' 个文件</span>' +
+          '<svg class="section-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>' +
+          '<div class="section-body">' + g.items.map(fileRowHtml).join('') + '</div>' +
+        '</details>';
+      }).join('');
+    } else {
+      el('list').classList.remove('grouped');
+      el('list').innerHTML = list.map(fileRowHtml).join('');
+    }
+  }
+
+  el('q').addEventListener('input', function () { state.q = el('q').value || ''; render(); });
+  el('retryBtn').addEventListener('click', function () { showOnly('loading'); load(); });
+
+  var playerMask = el('playerMask');
+  var playerVideo = el('playerVideo');
+  function openPreview(url, title, isVid) {
+    if (!isVid) { window.open(url, '_blank', 'noopener'); return; }
+    el('playerTitle').textContent = title || '视频教程';
+    playerMask.classList.remove('hidden');
+    playerVideo.src = url;
+    document.body.style.overflow = 'hidden';
+    try { var pr = playerVideo.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+  }
+  function closePreview() {
+    try { playerVideo.pause(); } catch (e) {}
+    playerVideo.removeAttribute('src');
+    try { playerVideo.load(); } catch (e) {}
+    playerMask.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+  el('playerClose').addEventListener('click', closePreview);
+  playerMask.addEventListener('click', function (e) { if (e.target === playerMask) closePreview(); });
+  playerVideo.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  var docMask = el('docMask'), docText = el('docText'), docState = el('docState');
+  function decodeDocContent(buf) {
+    var text = '';
+    try { text = new TextDecoder('utf-8').decode(buf); } catch (e) { text = ''; }
+    if (!text || text.indexOf('\uFFFD') !== -1) {
+      try {
+        var gbk = new TextDecoder('gbk').decode(buf);
+        if (gbk.indexOf('\uFFFD') === -1) text = gbk;
+      } catch (e2) {}
+    }
+    return text.replace(/^\uFEFF/, '');
+  }
+  function openDoc(url, title) {
+    el('docTitle').textContent = title || '文档资料';
+    docText.textContent = '';
+    docText.classList.add('hidden');
+    docState.textContent = '正在加载文档…';
+    docState.classList.remove('hidden');
+    docMask.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error(res.status === 403 ? '请刷新页面或输入访问密码后再查看' : '文档加载失败（' + res.status + '）');
+      return res.arrayBuffer();
+    }).then(function (buf) {
+      if (docMask.classList.contains('hidden')) return;
+      var text = decodeDocContent(buf);
+      docText.textContent = text.trim() ? text : '（文档内容为空）';
+      docText.classList.remove('hidden');
+      docState.classList.add('hidden');
+    }).catch(function (err) {
+      if (docMask.classList.contains('hidden')) return;
+      docState.textContent = (err && err.message) || '文档加载失败，请稍后重试';
+    });
+  }
+  function closeDoc() {
+    docMask.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+  el('docClose').addEventListener('click', closeDoc);
+  docMask.addEventListener('click', function (e) { if (e.target === docMask) closeDoc(); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!playerMask.classList.contains('hidden')) closePreview();
+    if (!docMask.classList.contains('hidden')) closeDoc();
+  });
+  el('list').addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('.view-btn') : null;
+    if (!btn) return;
+    if (btn.getAttribute('data-doc') === '1') {
+      openDoc(btn.getAttribute('data-preview') || '', btn.getAttribute('data-title') || '');
+      return;
+    }
+    openPreview(btn.getAttribute('data-preview') || '', btn.getAttribute('data-title') || '', btn.getAttribute('data-video') === '1');
+  });
+
+  async function load() {
+    if (!slug) { showError('缺少下载空间访问码，请使用完整下载链接访问'); return; }
+    showOnly('loading');
+    try {
+      var d = await api('/open/download/' + encodeURIComponent(slug));
+      applySpace(d);
+    } catch (e) {
+      showError(e.message || '下载空间不存在或已关闭');
+    }
+  }
+
+  el('gateForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var pwd = el('gatePwd').value;
+    if (!pwd) { el('gateErr').textContent = '请输入访问密码'; el('gatePwd').focus(); return; }
+    el('gateBtn').disabled = true;
+    el('gateBtn').textContent = '验证中…';
+    el('gateErr').textContent = '';
+    try {
+      await api('/open/download/' + encodeURIComponent(slug) + '/unlock', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pwd })
+      });
+      await load();
+    } catch (err) {
+      el('gateErr').textContent = err.message || '访问密码不正确';
+      el('gatePwd').select();
+    } finally {
+      el('gateBtn').disabled = false;
+      el('gateBtn').textContent = '进入下载空间';
+    }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

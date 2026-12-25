@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="玄钥台">
+  <title>玄钥台</title>
+  <defs>
+    <linearGradient id="bg" x1="4" y1="2" x2="60" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A1730"/>
+      <stop offset=".55" stop-color="#143A86"/>
+      <stop offset="1" stop-color="#2E7BF6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="31" cy="14.5" r="2.8" fill="#FFFFFF" stroke="none"/>
+    <path d="M15.5 23.5H48.5"/>
+    <path d="M41.5 31.5 19 41.5H44.5"/>
+    <path d="M44.5 41.5 24.5 52H45.5"/>
+  </g>
+  <circle cx="52" cy="42.5" r="2.6" fill="#E8A94A"/>
+</svg>
