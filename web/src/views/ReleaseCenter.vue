@@ -148,6 +148,12 @@ function openFileUpload() {
   fileErr.value = ''
   fileOpen.value = true
 }
+async function openDirectUpload() {
+  try {
+    const r = await post('/files/upload-ticket', {})
+    if (r && r.url) window.open(r.url, '_blank', 'noopener')
+  } catch (e) { toast(e.message, 'error') }
+}
 function openFileEdit(f) {
   Object.assign(fileForm, {
     id: f.id, name: f.name, display_name: f.display_name || '', category: f.category,
@@ -619,7 +625,8 @@ onMounted(loadAll)
         </div>
         <div class="row" style="gap:8px">
           <button class="btn btn-ghost btn-sm" @click="loadAll"><Icon name="refresh" :size="14" /> 刷新</button>
-          <button v-if="canWrite && tab === 'files'" class="btn btn-sm" @click="openFileUpload"><Icon name="upload" :size="15" /> 上传文件</button>
+          <button v-if="canWrite && tab === 'files'" class="btn btn-sm" @click="openDirectUpload"><Icon name="upload" :size="15" /> 上传文件（直传）</button>
+          <button v-if="canWrite && tab === 'files'" class="btn btn-ghost btn-sm" @click="openFileUpload">旧版上传</button>
           <button v-if="canWrite && tab === 'releases'" class="btn btn-sm" @click="openReleaseUpload"><Icon name="upload" :size="15" /> 上传 APK 新版本</button>
           <button v-if="canWrite && tab === 'hotfix'" class="btn btn-sm" @click="openHotUpload()"><Icon name="zap" :size="15" /> 发布热更</button>
           <button v-if="canWrite && tab === 'downloads'" class="btn btn-sm" @click="openSpaceCreate"><Icon name="plus" :size="15" /> 新建下载页</button>
