@@ -480,6 +480,15 @@ func (s *Server) httpDownloadSpaceFile(w http.ResponseWriter, r *http.Request) {
 				sp.ID, id, ck, clientIP(r), truncate(r.UserAgent(), 200), now)
 		}
 	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "json") {
+		if fileNodeEnabled() && nodeReady {
+			_, _ = s.db.Exec(ctx, `UPDATE files SET downloads=downloads+1 WHERE id=$1`, id)
+			ok(w, map[string]any{"url": fileNodeSignedLandingURL(storage, name)})
+			return
+		}
+		ok(w, map[string]any{"url": r.URL.Path})
+		return
+	}
 	p := filepath.Join(filesStoreDir(), filepath.Base(storage))
 	f, err := os.Open(p)
 	if err != nil {
@@ -580,6 +589,14 @@ func (s *Server) httpDownloadSpacePreview(w http.ResponseWriter, r *http.Request
 		Scan(&id, &name, &mimeType, &storage, &ext, &nodeReady)
 	if err != nil {
 		fail(w, 404, "not_found", "文件不存在或已从下载空间移除")
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "json") {
+		if fileNodeEnabled() && nodeReady {
+			ok(w, map[string]any{"url": fileNodeSignedURL(storage, name, true)})
+			return
+		}
+		ok(w, map[string]any{"url": r.URL.Path})
 		return
 	}
 	if fileNodeEnabled() && nodeReady {
