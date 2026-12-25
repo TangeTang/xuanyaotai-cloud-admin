@@ -442,11 +442,11 @@ func (s *Server) httpDownloadSpaceFile(w http.ResponseWriter, r *http.Request) {
 	}
 	var id, size int64
 	var name, mimeType, storage string
-	var allowDownload bool
-	err = s.db.QueryRow(ctx, `SELECT f.id,f.name,f.mime,f.size,f.storage_name,COALESCE(f.allow_download,TRUE)
+	var allowDownload, nodeReady bool
+	err = s.db.QueryRow(ctx, `SELECT f.id,f.name,f.mime,f.size,f.storage_name,COALESCE(f.allow_download,TRUE),COALESCE(f.node_ready,FALSE)
 		FROM download_space_files ds JOIN files f ON f.id=ds.file_id
 		WHERE ds.space_id=$1 AND f.slug=$2 AND f.enabled=TRUE`, sp.ID, fileSlug).
-		Scan(&id, &name, &mimeType, &size, &storage, &allowDownload)
+		Scan(&id, &name, &mimeType, &size, &storage, &allowDownload, &nodeReady)
 	if err != nil {
 		fail(w, 404, "not_found", "文件不存在或已从下载空间移除")
 		return
@@ -502,6 +502,10 @@ func (s *Server) httpDownloadSpaceFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 	}
 	_, _ = s.db.Exec(ctx, `UPDATE files SET downloads=downloads+1 WHERE id=$1`, id)
+	if fileNodeEnabled() && nodeReady {
+		http.Redirect(w, r, fileNodeSignedURL(storage, name, r.URL.Query().Get("inline") == "1"), http.StatusFound)
+		return
+	}
 	http.ServeContent(w, r, name, st.ModTime(), f)
 }
 
@@ -569,12 +573,17 @@ func (s *Server) httpDownloadSpacePreview(w http.ResponseWriter, r *http.Request
 	}
 	var id int64
 	var name, mimeType, storage, ext string
-	err = s.db.QueryRow(ctx, `SELECT f.id,f.name,f.mime,f.storage_name,COALESCE(f.ext,'')
+	var nodeReady bool
+	err = s.db.QueryRow(ctx, `SELECT f.id,f.name,f.mime,f.storage_name,COALESCE(f.ext,''),COALESCE(f.node_ready,FALSE)
 		FROM download_space_files ds JOIN files f ON f.id=ds.file_id
 		WHERE ds.space_id=$1 AND f.slug=$2 AND f.enabled=TRUE`, sp.ID, fileSlug).
-		Scan(&id, &name, &mimeType, &storage, &ext)
+		Scan(&id, &name, &mimeType, &storage, &ext, &nodeReady)
 	if err != nil {
 		fail(w, 404, "not_found", "文件不存在或已从下载空间移除")
+		return
+	}
+	if fileNodeEnabled() && nodeReady {
+		http.Redirect(w, r, fileNodeSignedURL(storage, name, true), http.StatusFound)
 		return
 	}
 	p := filepath.Join(filesStoreDir(), filepath.Base(storage))
