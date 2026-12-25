@@ -1096,6 +1096,13 @@ func writeHotfixToPublishDir(appID string, script []byte, manifest, sig string) 
 			return err
 		}
 	}
+	if fileNodeEnabled() {
+		for _, it := range items {
+			if err := fileNodeHotfixPut(appID, it.name, it.data); err != nil {
+				return fmt.Errorf("同步热更到文件节点失败: %w", err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -1137,8 +1144,13 @@ func (s *Server) importCurrentHotfix(ctx context.Context, actor, appID string) (
 		return 0, errors.New("线上热更文件哈希与清单不一致")
 	}
 	storage := "import_" + appID + "_" + version + "_" + randHex(3) + ".lc"
-	if err := os.WriteFile(filepath.Join(hotfixStoreDir(), storage), script, 0o644); err != nil {
+	archivePath := filepath.Join(hotfixStoreDir(), storage)
+	if err := os.WriteFile(archivePath, script, 0o644); err != nil {
 		return 0, errors.New("保存热更归档失败")
+	}
+	if err := fileNodeHotfixArchivePut(storage, archivePath); err != nil {
+		_ = os.Remove(archivePath)
+		return 0, fmt.Errorf("同步热更归档到文件节点失败: %w", err)
 	}
 	now := nowUnix()
 	var id int64
@@ -1295,8 +1307,14 @@ func (s *Server) apiHotfixUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	storage := "hotfix_" + appID + "_" + version + "_" + randHex(4) + ".lc"
-	if err := os.WriteFile(filepath.Join(hotfixStoreDir(), storage), data, 0o644); err != nil {
+	archivePath := filepath.Join(hotfixStoreDir(), storage)
+	if err := os.WriteFile(archivePath, data, 0o644); err != nil {
 		fail(w, 500, "server_error", "保存热更文件失败")
+		return
+	}
+	if err := fileNodeHotfixArchivePut(storage, archivePath); err != nil {
+		_ = os.Remove(archivePath)
+		fail(w, 500, "server_error", "同步热更归档到文件节点失败："+err.Error())
 		return
 	}
 	notes := cleanText(r.FormValue("notes"))
@@ -1382,6 +1400,7 @@ func (s *Server) apiHotfixDelete(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM hotfix_releases WHERE id=$1`, id)
 	if storage != "" {
 		_ = os.Remove(filepath.Join(hotfixStoreDir(), filepath.Base(storage)))
+		_ = fileNodeHotfixArchiveDelete(storage)
 	}
 	s.addLog(ctx, "default", "hotfix_delete", "", "", clientIP(r), "删除热更版本 "+version, actor.Name)
 	ok(w, map[string]any{"message": "热更版本已删除"})
